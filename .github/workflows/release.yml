@@ -23,6 +23,10 @@ name: Release
 on:
   push:
     branches: [main]
+    # A CI-only merge must not launch the first npm publish.
+    paths:
+      - package.json
+      - CHANGELOG.md
   release:
     types: [published]
   workflow_dispatch:
