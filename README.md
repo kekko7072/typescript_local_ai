@@ -28,13 +28,44 @@ export conditions:
 | Runtime | Default backend | Status |
 |---|---|---|
 | Browser | Chrome Prompt API (`LanguageModel`, Gemini Nano) | Implemented. It needs a Chromium build that exposes the API, and availability is checked at runtime. |
-| Node.js | `@typescript_local_ai/native`, a napi-rs addon over [`rust_local_ai`](https://github.com/kekko7072/rust_local_ai) | Adapter implemented. **The addon is not published yet**, so in Node this backend reports `unavailable` with a reason. |
+| Node.js | `@typescript_local_ai/native`, an addon over [`rust_local_ai`](https://github.com/kekko7072/rust_local_ai) | Implemented; see [Node.js](#nodejs). Without the addon installed it reports `unavailable` with a reason. |
 | Edge / workers | Prompt API build | Reports `unavailable`. There is no on-device model there. |
 
 Capabilities are reported only when the adapter really bridges them. For
 example, Chrome supports `responseConstraint` and multimodal input, but this
 adapter does not expose them yet, so it reports `structuredOutput: false` and
 `imageInput: false`.
+
+## Node.js
+
+```sh
+npm install typescript_local_ai @typescript_local_ai/native
+```
+
+The addon is separate so that browser apps never download native binaries. It
+carries prebuilt binaries for macOS, Windows and glibc Linux, on x64 and arm64.
+Everything behind it is the shared Rust core:
+
+| OS | Default backend |
+|---|---|
+| macOS 26+ | Apple Foundation Models, with Apple Intelligence on |
+| Windows 11 | The Windows language model (beta). Needs package identity, so a plain `node.exe` reports `unavailable` |
+| Linux | An Ubuntu inference snap, else a local Ollama |
+
+On any OS you can use a local server instead:
+
+```ts
+import { LocalAi, nativeBackend } from 'typescript_local_ai';
+import { createAddon } from '@typescript_local_ai/native';
+
+const ai = LocalAi.create({
+  backend: nativeBackend({ addon: createAddon({ backend: 'ollama', model: 'qwen3:0.6b' }) }),
+});
+```
+
+`topK` is not supported by the native backend and is rejected as `unsupported`.
+On Windows, `createSession` may download the system model when availability is
+`downloadable`, so ask the user first.
 
 ## Core API
 
@@ -173,6 +204,13 @@ npm ci
 npm run check   # typecheck, unit tests, build, publint, smoke-import every subpath
 ```
 
+The Node addon is in `native/`. It needs Rust and a `rust_local_ai` checkout
+next to this repository, since it builds against that repository's `bridge/`:
+
+```sh
+npm run test:native
+```
+
 CI runs the same steps on Node 20, 22 and 24, followed by a pack dry run. CI
 never publishes.
 
@@ -195,7 +233,14 @@ the packed tarball attached.
 Publishing a GitHub release by hand (tag `v<version>`) also works: the package
 is published and the tarball attached to that release.
 
-One-time setup:
+`@typescript_local_ai/native` has its own version, in `native/package.json`,
+and its own workflow, `release-native.yml`: run it by hand from Actions, first
+as the default dry run and then with `publish` ticked. It builds against the
+`rust_local_ai` tag named in that workflow. Release it before a version of this
+package that needs it.
+
+One-time setup (for both packages; the addon's scope also needs an npm
+organization named `typescript_local_ai`):
 
 - Create a GitHub environment named `npm` (adding required reviewers is
   recommended).

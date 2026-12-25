@@ -35,3 +35,31 @@ jobs:
       - run: npm run smoke
       - name: Pack dry run (never publishes)
         run: npm pack --dry-run
+
+  native:
+    name: Node addon (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: typescript_local_ai
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: typescript_local_ai
+      - uses: actions/checkout@v4
+        with:
+          repository: kekko7072/rust_local_ai
+          ref: v0.4.0 # keep in step with release-native.yml
+          path: rust_local_ai
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: typescript_local_ai/package-lock.json
+      - run: npm ci
+      - run: npm run test:native
