@@ -12,7 +12,8 @@ import type {
 export const NATIVE_PACKAGE = '@typescript_local_ai/native';
 
 /**
- * The contract the napi-rs addon over `rust_local_ai` is expected to export.
+ * The contract of the `@typescript_local_ai/native` addon (`native/` in this
+ * repository), which runs `rust_local_ai`.
  * Streaming is callback-based because that maps directly onto napi-rs
  * threadsafe functions; this adapter turns it into an async iterable.
  */
@@ -68,8 +69,11 @@ export function nativeBackend(options: NativeBackendOptions = {}): LocalAiBacken
       const addon = await load();
       if (addon instanceof Error) throw new LocalAiError('unavailable', addon.message, { cause: addon });
       if (signal?.aborted) throw new LocalAiError('cancelled', 'Session creation was cancelled.');
-      const native = await addon.createSession(definedOnly({ systemPrompt, temperature, topK }));
-      return wrapSession(native);
+      try {
+        return wrapSession(await addon.createSession(definedOnly({ systemPrompt, temperature, topK })));
+      } catch (error) {
+        throw toLocalAiError(error, 'unavailable');
+      }
     },
   };
 }

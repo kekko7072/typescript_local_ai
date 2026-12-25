@@ -33,4 +33,28 @@ describe('nativeBackend', () => {
     expect(chunks).toEqual(['native ', 'b']);
     expect(cancel).not.toHaveBeenCalled();
   });
+
+  it('keeps the error category the addon reports', async () => {
+    const fail = (code: string) => async () => {
+      throw Object.assign(new Error('native detail'), { code });
+    };
+    const addon = (createSession: NativeAddon['createSession']): NativeAddon => ({
+      availability: async () => ({ availability: 'available' }),
+      capabilities: async () => ({ streaming: true, structuredOutput: false, toolCalling: false, imageInput: false, modelPreparation: false }),
+      createSession,
+    });
+    const open = (createSession: NativeAddon['createSession']) =>
+      LocalAi.create({ backend: nativeBackend({ addon: addon(createSession) }) }).createSession();
+
+    await expect(open(fail('unsupported'))).rejects.toMatchObject({ name: 'LocalAiError', code: 'unsupported' });
+    await expect(open(fail('ENOENT'))).rejects.toMatchObject({ code: 'unavailable', message: 'native detail' });
+    const session = await open(async () => ({
+      prompt: fail('invalid-input'),
+      promptStreaming: fail('ENOENT'),
+      cancel: () => undefined,
+      destroy: () => undefined,
+    }));
+    await expect(session.generate('a')).rejects.toMatchObject({ code: 'invalid-input' });
+    await expect(session.stream('a').next()).rejects.toMatchObject({ code: 'generation-failed' });
+  });
 });

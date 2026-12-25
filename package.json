@@ -1,6 +1,6 @@
 {
   "name": "typescript_local_ai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local, OS-native AI for TypeScript: browser Prompt API and Node, with React, Vue, Svelte and Next.js adapters.",
   "license": "MIT",
   "homepage": "https://vezz.io",
@@ -63,6 +63,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint:package": "publint --strict",
+    "test:native": "npm run build && npm --prefix native run build && npm --prefix native test",
     "smoke": "node scripts/smoke.mjs && node --conditions=react-server scripts/smoke-next.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run lint:package && npm run smoke",
     "prepublishOnly": "npm run check"
@@ -74,12 +75,16 @@
     "server-only": "^0.0.1"
   },
   "peerDependencies": {
+    "@typescript_local_ai/native": "^0.1.0",
     "next": ">=14",
     "react": ">=18",
     "svelte": ">=4",
     "vue": ">=3.3"
   },
   "peerDependenciesMeta": {
+    "@typescript_local_ai/native": {
+      "optional": true
+    },
     "next": {
       "optional": true
     },

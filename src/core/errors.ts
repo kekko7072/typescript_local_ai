@@ -1,15 +1,18 @@
 /** Actionable error categories shared by every backend and adapter. */
-export type LocalAiErrorCode =
-  | 'unavailable'
-  | 'unsupported'
-  | 'busy'
-  | 'cancelled'
-  | 'invalid-input'
-  | 'prompt-too-long'
-  | 'content-blocked'
-  | 'backend-configuration'
-  | 'session-destroyed'
-  | 'generation-failed';
+const ERROR_CODES = [
+  'unavailable',
+  'unsupported',
+  'busy',
+  'cancelled',
+  'invalid-input',
+  'prompt-too-long',
+  'content-blocked',
+  'backend-configuration',
+  'session-destroyed',
+  'generation-failed',
+] as const;
+
+export type LocalAiErrorCode = (typeof ERROR_CODES)[number];
 
 export interface LocalAiErrorOptions {
   /** The native error, kept for diagnostics. Not part of the public contract. */
@@ -44,5 +47,9 @@ export function toLocalAiError(error: unknown, fallback: LocalAiErrorCode = 'gen
   if (error instanceof LocalAiError) return error;
   if (isAbortError(error)) return new LocalAiError('cancelled', 'Generation was cancelled.', { cause: error });
   const message = error instanceof Error ? error.message : String(error);
-  return new LocalAiError(fallback, message || 'Local AI request failed.', { cause: error });
+  // A backend outside this package (the native addon) cannot throw this
+  // package's class, so it says which category it means with `code`.
+  const own = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+  const code = ERROR_CODES.find((known) => known === own) ?? fallback;
+  return new LocalAiError(code, message || 'Local AI request failed.', { cause: error });
 }

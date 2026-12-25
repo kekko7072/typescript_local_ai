@@ -1,0 +1,105 @@
+name: Release native addon
+
+# Builds @typescript_local_ai/native for every supported platform and, when
+# asked to, publishes it to npm with provenance. Always started by hand: a dry
+# run by default. The version comes from native/package.json.
+#
+# Trusted Publisher on npmjs.com: owner kekko7072, repository
+# typescript_local_ai, workflow release-native.yml, environment npm.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to npm (otherwise only build, test and pack)
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-native
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RUST_LOCAL_AI_REF: v0.4.0 # keep in step with ci.yml
+
+jobs:
+  build:
+    name: Build ${{ matrix.node-target }}
+    strategy:
+      matrix:
+        include:
+          # The macOS 26 SDK is needed for Foundation Models.
+          - { os: macos-26, rust-target: aarch64-apple-darwin, node-target: darwin-arm64, test: true }
+          - { os: macos-26, rust-target: x86_64-apple-darwin, node-target: darwin-x64, test: false }
+          # The oldest runner, so the addon loads on older glibc versions.
+          - { os: ubuntu-22.04, rust-target: x86_64-unknown-linux-gnu, node-target: linux-x64, test: true }
+          - { os: ubuntu-22.04-arm, rust-target: aarch64-unknown-linux-gnu, node-target: linux-arm64, test: true }
+          - { os: windows-latest, rust-target: x86_64-pc-windows-msvc, node-target: win32-x64, test: true }
+          - { os: windows-latest, rust-target: aarch64-pc-windows-msvc, node-target: win32-arm64, test: false }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: typescript_local_ai
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: typescript_local_ai
+      - uses: actions/checkout@v4
+        with:
+          repository: kekko7072/rust_local_ai
+          ref: ${{ env.RUST_LOCAL_AI_REF }}
+          path: rust_local_ai
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-target }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node native/build.mjs --rust-target ${{ matrix.rust-target }} --node-target ${{ matrix.node-target }}
+      - if: runner.os == 'macOS'
+        name: The addon must contain the Foundation Models bridge
+        run: otool -L native/prebuilds/${{ matrix.node-target }}/native.node | grep FoundationModels
+      - if: matrix.test
+        run: npm ci && npm run build && npm --prefix native test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.node-target }}
+          path: typescript_local_ai/native/prebuilds/${{ matrix.node-target }}/native.node
+          if-no-files-found: error
+
+  publish:
+    name: ${{ inputs.publish && 'Publish to npm' || 'Pack (dry run)' }}
+    needs: build
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.publish && 'npm' || '' }}
+    permissions:
+      contents: read
+      id-token: write # Trusted Publishing and provenance
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Lay out the prebuilt addons
+        run: |
+          for target in darwin-arm64 darwin-x64 linux-x64 linux-arm64 win32-x64 win32-arm64; do
+            install -D "../artifacts/native-$target/native.node" "prebuilds/$target/native.node"
+          done
+      - run: npm pack --dry-run
+      - if: inputs.publish
+        env:
+          # Only for the first publish; see "Releasing" in the README.
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then export NODE_AUTH_TOKEN="$NPM_TOKEN"; fi
+          npm publish --provenance --access public
